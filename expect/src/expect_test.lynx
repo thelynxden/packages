@@ -1,0 +1,71 @@
+import { List } from "lynx:collections";
+import { Test, assertEquals, assertThrows } from "lynx:testing";
+import { expect, expectContains, expectItems, expectNear, expectThrows } from "./main.lynx";
+
+void failsWith(string message, Action code)
+{
+    assertEquals(message, assertThrows(code).message);
+}
+
+@Test
+void values()
+{
+    expect(4).toBe(4).notToBe(5).toSatisfy("an even number", n -> n % 2 == 0);
+    expect("a").toBe("a");
+    failsWith("expected 5, but it was 4", () -> { expect(4).toBe(5); });
+    failsWith("expected anything but x", () -> { expect("x").notToBe("x"); });
+    failsWith(
+        "expected an even number, but it was 3",
+        () -> { expect(3).toSatisfy("an even number", n -> n % 2 == 0); }
+    );
+}
+
+@Test
+void severalLines()
+{
+    failsWith(
+        "line 2 differs\n  expected: b\n  actual:   x",
+        () -> { expect("a\nx").toBe("a\nb"); }
+    );
+    failsWith("expected 2 lines, but there are 1", () -> { expect("a").toBe("a\nb"); });
+}
+
+@Test
+void listsAndText()
+{
+    List<integer> list = new List<integer>();
+    list.add(1);
+    list.add(2);
+    expectItems(list, [1, 2]);
+    failsWith("item 1 should be 3, but it was 2", () -> { expectItems(list, [1, 3]); });
+    failsWith("expected 1 items, but there are 2: " + list, () -> { expectItems(list, [1]); });
+    expectContains("hello", "ell");
+    failsWith("expected text with `x`, but it was `hello`", () -> { expectContains("hello", "x"); });
+}
+
+@Test
+void numbersThatAreClose()
+{
+    expectNear(0.1 + 0.2, 0.3, 0.000001);
+    assertThrows(() -> { expectNear(1.0, 2.0, 0.5); });
+    assertThrows(() -> { expectNear(0.0 / 0.0, 1.0, 100.0); });
+}
+
+@Test
+void exceptions()
+{
+    expectThrows("broken", () -> { throw new InvalidStateException("it is broken"); });
+    failsWith(
+        "expected an exception with `x`, but nothing was thrown",
+        () ->
+        {
+            expectThrows("x", () ->
+            {
+            });
+        }
+    );
+    failsWith(
+        "expected text with `x`, but it was `it broke`",
+        () -> { expectThrows("x", () -> { throw new InvalidStateException("it broke"); }); }
+    );
+}

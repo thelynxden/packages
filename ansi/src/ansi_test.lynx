@@ -1,0 +1,31 @@
+import { Test, assertEquals, assertFalse, assertTrue } from "lynx:testing";
+import { Styler, plain, width } from "./main.lynx";
+
+@Test
+void colorsWhenOn()
+{
+    Styler s = new Styler(true);
+    assertEquals("\u{1B}[31mno\u{1B}[39m", s.red("no"));
+    assertEquals("\u{1B}[1m\u{1B}[32myes\u{1B}[39m\u{1B}[22m", s.bold(s.green("yes")));
+    assertEquals("\u{1B}[38;2;0;155;255mx\u{1B}[39m", s.color(-4, 155, 900, "x"));
+    assertEquals("", s.red(""));
+    assertTrue(s.isOn());
+}
+
+@Test
+void nothingWhenOff()
+{
+    Styler s = new Styler(false);
+    assertEquals("text", s.bold(s.color(1, 2, 3, "text")));
+    assertFalse(s.isOn());
+}
+
+@Test
+void plainText()
+{
+    Styler s = new Styler(true);
+    assertEquals("a b", plain(s.dim("a") + " " + s.underline(s.cyan("b"))));
+    assertEquals(2, width(s.yellow("éé")));
+    assertEquals("cut", plain("cut\u{1B}[3"));
+    assertEquals("[x]", plain("[x]"));
+}

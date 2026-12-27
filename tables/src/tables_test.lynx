@@ -1,0 +1,31 @@
+import { Test, assertEquals, assertThrows, assertTrue } from "lynx:testing";
+import { Styler, plain } from "ansi";
+import { Align, Table } from "./main.lynx";
+
+@Test
+void columnsLineUp()
+{
+    Table table = new Table(["Name", "Size"]).align(1, Align.RIGHT);
+    table.row(["main.lynx", "1204"]).row(["é", "7"]).row(["only"]).row(["", "88"]);
+    assertEquals(
+        "Name       Size\n---------  ----\nmain.lynx  1204\né             7\nonly\n             88",
+        table.toString()
+    );
+    assertEquals(4, table.size());
+}
+
+@Test
+void colorsDoNotCount()
+{
+    Styler s = new Styler(true);
+    Table table = new Table(["A", "B"]).row([s.red("x"), "1"]).row(["long", "2"]);
+    assertEquals("A     B\n----  -\nx     1\nlong  2", plain(table.render(s)));
+    assertTrue(table.render(s).contains("\u{1B}[1m"));
+}
+
+@Test
+void emptyAndTooFull()
+{
+    assertEquals("A\n-", new Table(["A"]).toString());
+    assertThrows(() -> { new Table(["A"]).row(["1", "2"]); });
+}

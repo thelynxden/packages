@@ -1,0 +1,73 @@
+import { List, Map } from "lynx:collections";
+import { Test, assertEquals, assertTrue } from "lynx:testing";
+import { parse, parseRecords, write } from "./main.lynx";
+
+string show(string text)
+{
+    string result = "";
+    for (List<string> row : parse(text).value())
+    {
+        result += "(";
+        for (string field : row)
+        {
+            result += "[" + field + "]";
+        }
+        result += ")";
+    }
+    return result;
+}
+
+@Test
+void plainRows()
+{
+    assertEquals("([a][b])([c][])", show("a,b\r\nc,\r\n"));
+    assertEquals("([a])([b])", show("\n\na\n\nb"));
+    assertEquals("([][])", show(","));
+    assertEquals("", show(""));
+    assertEquals("([a])", show("\u{FEFF}a"));
+    assertEquals("([ a ][b])", show(" a ,b"));
+}
+
+@Test
+void quotedFields()
+{
+    assertEquals(
+        "([a,b][say \"hi\"][two\nlines])",
+        show("\"a,b\",\"say \"\"hi\"\"\",\"two\nlines\"\n")
+    );
+    assertEquals("([])", show("\"\"\n"));
+    assertEquals("([][x])", show("\"\",x"));
+}
+
+@Test
+void problemsNameTheirLine()
+{
+    assertEquals("line 2: the quote is never closed", parse("a\n\"b\nc").error());
+    assertEquals("line 1: there is text after a closing quote", parse("\"a\"b").error());
+    assertEquals("line 3: a field with a quote must be in quotes", parse("a\nb\nc\"d").error());
+}
+
+@Test
+void otherSeparators()
+{
+    assertEquals(3, parse("a;b,c;d", ';').value().get(0).size());
+}
+
+@Test
+void records()
+{
+    List<Map<string, string>> people = parseRecords("name,age\nAda,36\nGrace,85\n").value();
+    assertEquals(2, people.size());
+    assertEquals("85", people.get(1).get("age") ?? "");
+    assertEquals("row 1 has 1 fields, but there are 2 columns", parseRecords("a,b\n1").error());
+    assertEquals("two columns are called `a`", parseRecords("a,a\n1,2").error());
+    assertEquals(0, parseRecords("a,b").value().size());
+}
+
+@Test
+void whatIsWrittenReadsBack()
+{
+    string text = "a,\"b,c\",\"d\"\"e\"\r\n\"\"\r\n\"x\ny\",,z\r\n";
+    assertEquals(text, write(parse(text).value()));
+    assertTrue(write(new List<List<string>>()).isEmpty());
+}

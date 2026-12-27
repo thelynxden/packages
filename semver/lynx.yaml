@@ -1,0 +1,14 @@
+Project:
+  Name: semver
+  Version: 0.1.0
+  Description: Read, compare and match semantic versions
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/semver
+  Keywords: [versions, parsing]
+
+Dependencies:
+  - Name: result
+    Version: 0.1.0
+
+Output:
+  Type: Library

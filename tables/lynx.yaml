@@ -1,0 +1,14 @@
+Project:
+  Name: tables
+  Version: 0.1.0
+  Description: Line up rows of text for a terminal
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/tables
+  Keywords: [terminal, text]
+
+Dependencies:
+  - Name: ansi
+    Version: 0.1.0
+
+Output:
+  Type: Library

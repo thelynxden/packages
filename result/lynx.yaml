@@ -1,0 +1,10 @@
+Project:
+  Name: result
+  Version: 0.1.0
+  Description: Failures as values, for errors that a caller should handle
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/result
+  Keywords: [errors, core]
+
+Output:
+  Type: Library

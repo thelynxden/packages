@@ -1,0 +1,184 @@
+// result: failures as values.
+
+/** Thrown by {@link Result#value} when there is no value. */
+export class ResultException extends Exception
+{
+    /**
+     * Creates an exception for a failed result.
+     *
+     * @param message what went wrong
+     */
+    public ResultException(string message)
+    {
+        super(message);
+    }
+}
+
+/**
+ * Either a value, or a message that says why there is none.
+ *
+ * Return one from a function whose failure is normal, such as reading what a user typed, so
+ * that the caller decides what to do. Use an exception for what should not happen.
+ *
+ * @param <T> the value's type
+ * @example
+ * Result<integer> port = readPort(text);
+ * println(port.isOk() ? "Port " + port.value() : port.error());
+ */
+export final class Result<T>
+{
+    private T? held;
+    private string? problem;
+
+    private Result(T? held, string? problem)
+    {
+        this.held = held;
+        this.problem = problem;
+    }
+
+    /** Creates a success. {@link ok} is shorter. */
+    public static Result<R> success<R>(R value)
+    {
+        return new Result<R>(value, null);
+    }
+
+    /** Creates a failure. {@link failure} is shorter. */
+    public static Result<R> failed<R>(string message)
+    {
+        return new Result<R>(null, message);
+    }
+
+    /**
+     * Returns whether there is a value.
+     *
+     * @return `true` for a success
+     */
+    public boolean isOk()
+    {
+        return problem == null;
+    }
+
+    /**
+     * Returns the value.
+     *
+     * @return the value of a success
+     * @throws ResultException when this is a failure, with its message
+     */
+    public T value()
+    {
+        string? message = problem;
+        if (message != null)
+        {
+            throw new ResultException(message);
+        }
+        return held!!;
+    }
+
+    /**
+     * Returns why there is no value.
+     *
+     * @return the message of a failure, and an empty string for a success
+     */
+    public string error()
+    {
+        return problem ?? "";
+    }
+
+    /**
+     * Returns the value, or another one when this is a failure.
+     *
+     * @param fallback the value to use instead
+     * @return the value or `fallback`
+     */
+    public T orElse(T fallback)
+    {
+        return isOk() ? value() : fallback;
+    }
+
+    /**
+     * Changes the value of a success. A failure stays as it is.
+     *
+     * @param <R> the new value's type
+     * @param change makes the new value
+     * @return the new success, or the same failure
+     */
+    public Result<R> map<R>(Function<T, R> change)
+    {
+        return isOk() ? ok<R>(change.apply(value())) : failure<R>(error());
+    }
+
+    /**
+     * Continues with a step that can fail too.
+     *
+     * @param <R> the next value's type
+     * @param next the step, which gets the value
+     * @return the step's result, or the same failure
+     */
+    public Result<R> then<R>(Function<T, Result<R>> next)
+    {
+        return isOk() ? next.apply(value()) : failure<R>(error());
+    }
+
+    /**
+     * Puts text in front of a failure's message, to say what was being done.
+     *
+     * @param what such as `"cannot read the port"`
+     * @return the same success, or a failure with the message `what: message`
+     */
+    public Result<T> context(string what)
+    {
+        return isOk() ? this : failure<T>(what + ": " + error());
+    }
+
+    /** Returns `ok(value)` or `failure(message)`. */
+    @Override
+    public string toString()
+    {
+        return isOk() ? "ok(" + value() + ")" : "failure(" + error() + ")";
+    }
+}
+
+/**
+ * Creates a success.
+ *
+ * @param <T> the value's type
+ * @param value the value
+ * @return a result that holds it
+ */
+export Result<T> ok<T>(T value)
+{
+    return Result.success<T>(value);
+}
+
+/**
+ * Creates a failure.
+ *
+ * @param <T> the type that the value would have had
+ * @param message what went wrong, for people
+ * @return a result without a value
+ */
+export Result<T> failure<T>(string message)
+{
+    return Result.failed<T>(message);
+}
+
+/**
+ * Runs code that can throw, and turns an exception into a failure.
+ *
+ * @param <T> the value's type
+ * @param code the code to run
+ * @return its value, or a failure with the exception's message
+ * @example
+ * Result<string> text = attempt<string>(() -> read("notes.txt"));
+ */
+export Result<T> attempt<T>(Supplier<T> code)
+{
+    try
+    {
+        return ok<T>(code.get());
+    }
+    catch (Exception error)
+    {
+        return failure<T>(error.message);
+    }
+}

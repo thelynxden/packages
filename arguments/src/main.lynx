@@ -1,0 +1,294 @@
+// arguments: command-line options, and the help that describes them.
+import { List, Map, Set } from "lynx:collections";
+import { StringBuilder, padRight, tryParseInteger } from "lynx:strings";
+import { Result, failure, ok } from "result";
+import { closest } from "text";
+
+/** An option as it was declared. */
+struct Option
+{
+    string name;
+    string letter;
+    string value;
+    string about;
+}
+
+/** What somebody typed, after {@link Arguments#parse}. */
+export final class Parsed
+{
+    private Map<string, string> values;
+    private Set<string> flags;
+    private List<string> rest;
+
+    /**
+     * Creates the result of parsing, for tests of code that uses one.
+     *
+     * @param values the options with a value, by name
+     * @param flags the names of the flags that were given
+     * @param rest the other arguments
+     */
+    public Parsed(Map<string, string> values, Set<string> flags, List<string> rest)
+    {
+        this.values = values;
+        this.flags = flags;
+        this.rest = rest;
+    }
+
+    /**
+     * Returns whether a flag was given.
+     *
+     * @param name its name without dashes
+     * @return `true` when it was given
+     */
+    public boolean has(string name)
+    {
+        return flags.contains(name) || values.containsKey(name);
+    }
+
+    /**
+     * Returns the value of an option.
+     *
+     * @param name its name without dashes
+     * @return the value, or null when the option was not given
+     */
+    public string? get(string name)
+    {
+        return values.get(name);
+    }
+
+    /**
+     * Returns the value of an option, or another one.
+     *
+     * @param name its name without dashes
+     * @param fallback what to return when the option was not given
+     * @return the value or `fallback`
+     */
+    public string get(string name, string fallback)
+    {
+        return values.get(name) ?? fallback;
+    }
+
+    /**
+     * Returns the value of an option as a number.
+     *
+     * @param name its name without dashes
+     * @param fallback the number when the option was not given
+     * @return the number, or a failure when the value is not one
+     */
+    public Result<integer> number(string name, integer fallback)
+    {
+        string? value = values.get(name);
+        if (value == null)
+        {
+            return ok(fallback);
+        }
+        integer? number = tryParseInteger(value);
+        return number == null ? failure<integer>("--" + name + " needs a whole number, not `"
+            + value + "`") : ok<integer>(number);
+    }
+
+    /**
+     * Returns what was typed besides options, in order.
+     *
+     * @return the other arguments, such as file names
+     */
+    public List<string> others()
+    {
+        return rest;
+    }
+}
+
+/**
+ * Describes what a program accepts.
+ *
+ * It understands `--name value`, `--name=value`, `--flag`, `-n value` and `-f`. After `--`,
+ * everything is an ordinary argument.
+ *
+ * @example
+ * Arguments accepted = new Arguments("greet <name>", "Greets somebody.")
+ *     .option("times", "t", "count", "How often to greet")
+ *     .flag("loud", "l", "Use capital letters");
+ * Result<Parsed> result = accepted.parse(args);
+ */
+export final class Arguments
+{
+    private string usage;
+    private string about;
+    private List<Option> options = new List<Option>();
+
+    /**
+     * Creates a description without options.
+     *
+     * @param usage the program and its ordinary arguments, such as `greet <name>`
+     * @param about what the program does, in one sentence
+     */
+    public Arguments(string usage, string about)
+    {
+        this.usage = usage;
+        this.about = about;
+    }
+
+    /**
+     * Adds an option with a value.
+     *
+     * @param name its name without dashes, such as `times`
+     * @param letter a short name such as `t`, or an empty string
+     * @param value what the value is, for the help, such as `count`
+     * @param about what the option does
+     * @return this object
+     * @throws InvalidStateException when the name or letter is taken or not usable
+     */
+    public Arguments option(string name, string letter, string value, string about)
+    {
+        return add(Option { name: name, letter: letter, value: value, about: about });
+    }
+
+    /**
+     * Adds an option without a value.
+     *
+     * @param name its name without dashes, such as `loud`
+     * @param letter a short name such as `l`, or an empty string
+     * @param about what the option does
+     * @return this object
+     * @throws InvalidStateException when the name or letter is taken or not usable
+     */
+    public Arguments flag(string name, string letter, string about)
+    {
+        return add(Option { name: name, letter: letter, value: "", about: about });
+    }
+
+    Arguments add(Option option)
+    {
+        if (option.name.isEmpty() || option.name.startsWith("-") || option.name.contains("=")
+            || option.name.contains(" ") || option.letter.chars().length() > 1
+            || option.letter == "-")
+        {
+            throw new InvalidStateException("an option is a name without dashes and at most one letter, not `"
+                + option.name + "` and `" + option.letter + "`");
+        }
+        for (Option other : options)
+        {
+            if (other.name == option.name
+                || (!option.letter.isEmpty() && other.letter == option.letter))
+            {
+                throw new InvalidStateException("two options are called `"
+                    + (other.name == option.name ? option.name : option.letter) + "`");
+            }
+        }
+        options.add(option);
+        return this;
+    }
+
+    /**
+     * Reads what somebody typed.
+     *
+     * @param args the parameter of `main`
+     * @return the options and other arguments, or a failure to show to the person
+     */
+    public Result<Parsed> parse(string[] args)
+    {
+        Map<string, string> values = new Map<string, string>();
+        Set<string> flags = new Set<string>();
+        List<string> rest = new List<string>();
+        integer i = 0;
+        boolean onlyRest = false;
+        while (i < args.length())
+        {
+            string arg = args[i];
+            i++;
+            // A lone `-` often means standard input
+            if (onlyRest || !arg.startsWith("-") || arg == "-")
+            {
+                rest.add(arg);
+                continue;
+            }
+            if (arg == "--")
+            {
+                onlyRest = true;
+                continue;
+            }
+            integer equals = arg.indexOf("=");
+            string typed = equals < 0 ? arg : arg.substring(0, equals);
+            Option? found = null;
+            for (Option option : options)
+            {
+                if (typed == "--" + option.name
+                    || (!option.letter.isEmpty() && typed == "-" + option.letter))
+                {
+                    found = option;
+                }
+            }
+            if (found == null)
+            {
+                return failure<Parsed>(unknown(typed));
+            }
+            if (found.value.isEmpty())
+            {
+                if (equals >= 0)
+                {
+                    return failure<Parsed>("--" + found.name + " takes no value");
+                }
+                flags.add(found.name);
+            }
+            else if (equals >= 0)
+            {
+                values.put(found.name, arg.substring(equals + 1, arg.length()));
+            }
+            else if (i < args.length() && args[i] != "--")
+            {
+                values.put(found.name, args[i]);
+                i++;
+            }
+            else
+            {
+                return failure<Parsed>("--" + found.name + " needs a value: --" + found.name + " <"
+                    + found.value + ">");
+            }
+        }
+        return ok(new Parsed(values, flags, rest));
+    }
+
+    string unknown(string typed)
+    {
+        List<string> names = new List<string>();
+        for (Option option : options)
+        {
+            names.add("--" + option.name);
+        }
+        string? meant = typed.startsWith("--") ? closest(typed, names) : null;
+        return "there is no option " + typed
+            + (meant == null ? "" : "; did you mean " + meant + "?");
+    }
+
+    /**
+     * Writes the help.
+     *
+     * @return the usage, the description and a line for each option
+     */
+    public string help()
+    {
+        integer widest = 0;
+        for (Option option : options)
+        {
+            integer size = title(option).chars().length();
+            widest = size > widest ? size : widest;
+        }
+        StringBuilder result = new StringBuilder();
+        result.append("Usage: " + usage + (options.isEmpty() ? "" : " [options]") + "\n\n" + about);
+        if (!options.isEmpty())
+        {
+            result.append("\n\nOptions:");
+        }
+        for (Option option : options)
+        {
+            result.append("\n  " + padRight(title(option), widest, ' ') + "  " + option.about);
+        }
+        return result.toString();
+    }
+}
+
+string title(Option option)
+{
+    return (option.letter.isEmpty() ? "    " : "-" + option.letter + ", ") + "--" + option.name
+        + (option.value.isEmpty() ? "" : " <" + option.value + ">");
+}

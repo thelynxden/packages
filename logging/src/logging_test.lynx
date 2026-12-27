@@ -1,0 +1,69 @@
+import { delete, join, readLines, tempDirectory } from "lynx:filesystem";
+import { Test, assertEquals, assertFalse, assertTrue } from "lynx:testing";
+import { Styler, plain } from "ansi";
+import { Entry, FileOutput, Level, Logger, MemoryOutput, field, line } from "./main.lynx";
+
+string text(Entry entry)
+{
+    return line(entry, new Styler(false));
+}
+
+@Test
+void onlyWhatIsImportantEnough()
+{
+    MemoryOutput memory = new MemoryOutput();
+    Logger log = new Logger("app", Level.WARN).to(memory);
+    log.debug("a");
+    log.info("b");
+    log.warn("c");
+    log.error("d", [field("code", 5)]);
+    assertEquals(2, memory.entries().size());
+    assertEquals("WARN  app: c", text(memory.entries().get(0)));
+    assertEquals("ERROR app: d code=5", text(memory.entries().get(1)));
+    assertFalse(log.isOn(Level.INFO));
+}
+
+@Test
+void fieldsAddUp()
+{
+    MemoryOutput memory = new MemoryOutput();
+    Logger log = new Logger("", Level.DEBUG).to(memory);
+    log.with([field("request", 7)])
+        .with([field("user", "Ada L")])
+        .info("saved", [field("empty", "")]);
+    log.info("plain");
+    assertEquals("INFO  saved request=7 user=\"Ada L\" empty=\"\"", text(memory.entries().get(0)));
+    assertEquals("INFO  plain", text(memory.entries().get(1)));
+}
+
+@Test
+void oneMessageIsOneLine()
+{
+    MemoryOutput memory = new MemoryOutput();
+    new Logger("", Level.DEBUG)
+        .to(memory)
+        .info("a\nERROR forged\u{1B}[2J", [field("x", "1\r\n\"2\"")]);
+    assertEquals("INFO  a\\nERROR forged?[2J x=\"1\\r\\n\\\"2\\\"\"", text(memory.entries().get(0)));
+}
+
+@Test
+void colors()
+{
+    Entry entry = Entry { level: Level.ERROR, logger: "a", message: "b", fields: [] };
+    assertTrue(line(entry, new Styler(true)).startsWith("\u{1B}[31mERROR"));
+    assertEquals("ERROR a: b", plain(line(entry, new Styler(true))));
+}
+
+@Test
+void files()
+{
+    string path = join(tempDirectory(), "lynx-logging-test.log");
+    FileOutput file = new FileOutput(path);
+    Logger log = new Logger("f", Level.INFO).to(file);
+    log.info("one");
+    log.info("two");
+    string[] found = readLines(path);
+    delete(path);
+    assertEquals(2, found.length());
+    assertEquals("INFO  f: two", found[1]);
+}

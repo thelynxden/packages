@@ -1,0 +1,376 @@
+// text: working with words and lines. Letters outside ASCII keep their case, as in lynx:strings.
+import { List } from "lynx:collections";
+import { StringBuilder, fromChars, isDigit, isLetter, isWhitespace, repeat, split } from "lynx:strings";
+
+boolean isUpper(character c)
+{
+    return c >= 'A' && c <= 'Z';
+}
+
+/**
+ * Splits a name into its words, whatever style it is written in.
+ *
+ * @param name such as `userName`, `user_name`, `user-name` or `HTTPServer`
+ * @return the words in lowercase
+ */
+export List<string> words(string name)
+{
+    List<string> result = new List<string>();
+    StringBuilder word = new StringBuilder();
+    character[] all = name.chars();
+    for (integer i = 0; i < all.length(); i++)
+    {
+        character c = all[i];
+        boolean separator = !isLetter(c) && !isDigit(c) && (c as integer) < 128;
+        // Before the U of `userName`, and before the S of `HTTPServer`
+        boolean starts = i > 0 && isUpper(c)
+            && (!isUpper(all[i - 1])
+            || (i + 1 < all.length() && isLetter(all[i + 1]) && !isUpper(all[i + 1])));
+        if ((separator || starts) && word.length() > 0)
+        {
+            result.add(word.toString().toLowerCase());
+            word.clear();
+        }
+        if (!separator)
+        {
+            word.append(c);
+        }
+    }
+    if (word.length() > 0)
+    {
+        result.add(word.toString().toLowerCase());
+    }
+    return result;
+}
+
+string joined(string name, string separator)
+{
+    StringBuilder result = new StringBuilder();
+    for (string word : words(name))
+    {
+        if (result.length() > 0)
+        {
+            result.append(separator);
+        }
+        result.append(word);
+    }
+    return result.toString();
+}
+
+/**
+ * Makes the first letter uppercase and leaves the rest.
+ *
+ * @param text the text
+ * @return the changed text
+ */
+export string capitalize(string text)
+{
+    character[] all = text.chars();
+    if (all.length() == 0)
+    {
+        return text;
+    }
+    all[0] = all[0].toString().toUpperCase().chars()[0];
+    return fromChars(all);
+}
+
+/**
+ * Writes a name as `UserName`.
+ *
+ * @param name a name in any style
+ * @return the name in Pascal case
+ */
+export string pascalCase(string name)
+{
+    StringBuilder result = new StringBuilder();
+    for (string word : words(name))
+    {
+        result.append(capitalize(word));
+    }
+    return result.toString();
+}
+
+/**
+ * Writes a name as `userName`.
+ *
+ * @param name a name in any style
+ * @return the name in camel case
+ */
+export string camelCase(string name)
+{
+    StringBuilder result = new StringBuilder();
+    for (string word : words(name))
+    {
+        result.append(result.length() == 0 ? word : capitalize(word));
+    }
+    return result.toString();
+}
+
+/**
+ * Writes a name as `user_name`.
+ *
+ * @param name a name in any style
+ * @return the name in snake case
+ */
+export string snakeCase(string name)
+{
+    return joined(name, "_");
+}
+
+/**
+ * Writes a name as `user-name`, the style of package names and options.
+ *
+ * @param name a name in any style
+ * @return the name in kebab case
+ */
+export string kebabCase(string name)
+{
+    return joined(name, "-");
+}
+
+/**
+ * Counts characters. `length()` counts bytes, so `"é".length()` is 2.
+ *
+ * @param text the text
+ * @return the number of characters
+ */
+export integer characters(string text)
+{
+    return text.chars().length();
+}
+
+/**
+ * Splits text into lines, with either kind of line break.
+ *
+ * @param text the text
+ * @return the lines without their line breaks; a break at the end adds no empty line
+ */
+export List<string> lines(string text)
+{
+    List<string> result = new List<string>();
+    if (text.isEmpty())
+    {
+        return result;
+    }
+    for (string line : split(text, "\n"))
+    {
+        result.add(line.endsWith("\r") ? line.substring(0, line.length() - 1) : line);
+    }
+    if (text.endsWith("\n"))
+    {
+        result.removeAt(result.size() - 1);
+    }
+    return result;
+}
+
+/**
+ * Puts text in front of every line that is not empty.
+ *
+ * @param text the lines
+ * @param prefix such as four spaces
+ * @return the changed lines, joined with `\n`
+ */
+export string indent(string text, string prefix)
+{
+    StringBuilder result = new StringBuilder();
+    boolean started = false;
+    for (string line : lines(text))
+    {
+        if (started)
+        {
+            result.append("\n");
+        }
+        started = true;
+        result.append(line.isEmpty() ? "" : prefix + line);
+    }
+    return result.toString();
+}
+
+/**
+ * Breaks text between words, so that lines are not longer than a width.
+ *
+ * Line breaks in the text stay. A word that is longer than the width gets a line of its own.
+ *
+ * @param text the text
+ * @param width the most characters in a line
+ * @return the lines, joined with `\n`
+ */
+export string wrap(string text, integer width)
+{
+    StringBuilder result = new StringBuilder();
+    boolean firstLine = true;
+    for (string line : lines(text))
+    {
+        if (!firstLine)
+        {
+            result.append("\n");
+        }
+        firstLine = false;
+        integer used = 0;
+        for (string word : split(line, " "))
+        {
+            if (word.isEmpty())
+            {
+                continue;
+            }
+            integer size = characters(word);
+            if (used > 0 && used + 1 + size > width)
+            {
+                result.append("\n");
+                used = 0;
+            }
+            if (used > 0)
+            {
+                result.append(" ");
+                used++;
+            }
+            result.append(word);
+            used += size;
+        }
+    }
+    return result.toString();
+}
+
+/**
+ * Shortens text that is too long, and shows that with `...`.
+ *
+ * @param text the text
+ * @param width the most characters in the result
+ * @return the text, or its start and `...`
+ */
+export string truncate(string text, integer width)
+{
+    character[] all = text.chars();
+    if (all.length() <= width)
+    {
+        return text;
+    }
+    integer kept = width - 3;
+    if (kept < 0)
+    {
+        return repeat(".", width < 0 ? 0 : width);
+    }
+    StringBuilder result = new StringBuilder();
+    for (integer i = 0; i < kept; i++)
+    {
+        result.append(all[i]);
+    }
+    return result.toString() + "...";
+}
+
+/**
+ * Makes text safe for a file name or an address.
+ *
+ * @param text such as `Hello, World!`
+ * @return ASCII letters, digits and single dashes, such as `hello-world`
+ */
+export string slug(string text)
+{
+    StringBuilder result = new StringBuilder();
+    boolean gap = false;
+    for (character c : text.chars())
+    {
+        if (isLetter(c) || isDigit(c))
+        {
+            if (gap && result.length() > 0)
+            {
+                result.append("-");
+            }
+            gap = false;
+            result.append(c);
+        }
+        else
+        {
+            gap = true;
+        }
+    }
+    return result.toString().toLowerCase();
+}
+
+/**
+ * Counts the changes between two texts: characters to add, remove or replace.
+ *
+ * @param a one text
+ * @param b the other text
+ * @return the Levenshtein distance, 0 when they are equal
+ */
+export integer distance(string a, string b)
+{
+    character[] left = a.chars();
+    character[] right = b.chars();
+    integer[] row = new integer[right.length() + 1];
+    for (integer j = 0; j <= right.length(); j++)
+    {
+        row[j] = j;
+    }
+    for (integer i = 1; i <= left.length(); i++)
+    {
+        integer diagonal = row[0];
+        row[0] = i;
+        for (integer j = 1; j <= right.length(); j++)
+        {
+            integer replaced = diagonal + (left[i - 1] == right[j - 1] ? 0 : 1);
+            diagonal = row[j];
+            integer changed = (row[j] < row[j - 1] ? row[j] : row[j - 1]) + 1;
+            row[j] = replaced < changed ? replaced : changed;
+        }
+    }
+    return row[right.length()];
+}
+
+/**
+ * Finds what somebody probably meant.
+ *
+ * @param typed what was typed
+ * @param options the names that exist
+ * @return the most similar name, or null when none is close
+ * @example
+ * closest("biuld", names) // "build"
+ */
+export string? closest(string typed, List<string> options)
+{
+    // One change for short names, and up to a third of the characters for longer ones
+    integer best = characters(typed) / 3 + 1;
+    string? found = null;
+    for (string option : options)
+    {
+        integer changes = distance(typed.toLowerCase(), option.toLowerCase());
+        if (changes <= best && changes < characters(option) && (found == null || changes < best))
+        {
+            best = changes;
+            found = option;
+        }
+    }
+    return found;
+}
+
+/**
+ * Returns whether text has nothing but whitespace.
+ *
+ * @param text the text
+ * @return `true` also for an empty string
+ */
+export boolean isBlank(string text)
+{
+    for (character c : text.chars())
+    {
+        if (!isWhitespace(c))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Writes a number with the right form of a word.
+ *
+ * @param amount the number
+ * @param one the word for 1, such as `file`
+ * @param many the word for other numbers, such as `files`
+ * @return such as `1 file` or `3 files`
+ */
+export string plural(integer amount, string one, string many)
+{
+    return amount + " " + (amount == 1 ? one : many);
+}

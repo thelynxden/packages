@@ -1,0 +1,72 @@
+import { Test, assertEquals, assertFalse, assertNull, assertThrows, assertTrue } from "lynx:testing";
+import { Arguments, Parsed } from "./main.lynx";
+
+Arguments greet()
+{
+    return new Arguments("greet <name>", "Greets somebody.")
+        .option("times", "t", "count", "How often to greet")
+        .flag("loud", "l", "Use capital letters")
+        .flag("no-newline", "", "Stay on the line");
+}
+
+@Test
+void everyWayToWriteThem()
+{
+    for (string[] args : [["Ada", "--times", "3", "--loud"], ["--times=3", "Ada", "-l"], ["-t", "3", "-l", "--", "Ada"], ["-t=3", "--loud", "Ada"]])
+    {
+        Parsed p = greet().parse(args).value();
+        assertEquals(3, p.number("times", 1).value());
+        assertTrue(p.has("loud"));
+        assertFalse(p.has("no-newline"));
+        assertEquals("Ada", p.others().get(0));
+        assertEquals(1, p.others().size());
+    }
+}
+
+@Test
+void whatIsLeftOut()
+{
+    string[] nothing = [];
+    Parsed p = greet().parse(nothing).value();
+    assertNull(p.get("times"));
+    assertEquals("1", p.get("times", "1"));
+    assertEquals(1, p.number("times", 1).value());
+}
+
+@Test
+void ordinaryArguments()
+{
+    Parsed p = greet().parse(["-", "--", "--loud", "--"]).value();
+    assertEquals(3, p.others().size());
+    assertFalse(p.has("loud"));
+    assertEquals("-5", greet().parse(["--times", "-5"]).value().get("times", ""));
+    assertEquals("a=b", greet().parse(["--times=a=b"]).value().get("times", ""));
+}
+
+@Test
+void problems()
+{
+    assertEquals(
+        "there is no option --tmes; did you mean --times?",
+        greet().parse(["--tmes=3"]).error()
+    );
+    assertEquals("there is no option -x", greet().parse(["-x"]).error());
+    assertEquals("--times needs a value: --times <count>", greet().parse(["--times"]).error());
+    assertEquals("--loud takes no value", greet().parse(["--loud=yes"]).error());
+    assertEquals(
+        "--times needs a whole number, not `many`",
+        greet().parse(["-t", "many"]).value().number("times", 1).error()
+    );
+    assertThrows(() -> { greet().flag("loud", "", ""); });
+    assertThrows(() -> { greet().flag("last", "l", ""); });
+    assertThrows(() -> { greet().flag("--x", "", ""); });
+}
+
+@Test
+void helpLinesUp()
+{
+    assertEquals(
+        "Usage: greet <name> [options]\n\nGreets somebody.\n\nOptions:\n  -t, --times <count>  How often to greet\n  -l, --loud           Use capital letters\n      --no-newline     Stay on the line",
+        greet().help()
+    );
+}

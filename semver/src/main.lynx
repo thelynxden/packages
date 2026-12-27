@@ -1,0 +1,436 @@
+// semver: semantic versions, https://semver.org.
+import { List } from "lynx:collections";
+import { isDigit, isLetter, split, tryParseInteger } from "lynx:strings";
+import { Result, failure, ok } from "result";
+
+/**
+ * A semantic version, such as `1.4.0` or `2.0.0-beta.1`.
+ *
+ * Versions compare as semver.org says: `1.9.0` is before `1.10.0`, and `2.0.0-beta.1` is before
+ * `2.0.0`. Build information after a `+` does not count.
+ */
+export final class Version implements Comparable<Version>
+{
+    private integer majorPart;
+    private integer minorPart;
+    private integer patchPart;
+    private string pre;
+    private string info;
+
+    /**
+     * Creates a version. {@link parse} reads one from text.
+     *
+     * @param major raised for changes that break users
+     * @param minor raised for additions
+     * @param patch raised for fixes
+     */
+    public Version(integer major, integer minor, integer patch)
+    {
+        this.majorPart = major;
+        this.minorPart = minor;
+        this.patchPart = patch;
+        this.pre = "";
+        this.info = "";
+    }
+
+    /**
+     * Creates a version with a prerelease or build information.
+     *
+     * @param major raised for changes that break users
+     * @param minor raised for additions
+     * @param patch raised for fixes
+     * @param prerelease such as `beta.1`, or an empty string
+     * @param build such as `2026.12`, or an empty string
+     * @throws InvalidStateException when one of the texts is not allowed in a version
+     */
+    public Version(integer major, integer minor, integer patch, string prerelease, string build)
+    {
+        if ((!prerelease.isEmpty() && !identifiers(prerelease, false))
+            || (!build.isEmpty() && !identifiers(build, true)))
+        {
+            throw new InvalidStateException("`" + prerelease + "` and `" + build
+                + "` are not both allowed in a version");
+        }
+        this.majorPart = major;
+        this.minorPart = minor;
+        this.patchPart = patch;
+        this.pre = prerelease;
+        this.info = build;
+    }
+
+    /** Returns the first number. */
+    public integer major()
+    {
+        return majorPart;
+    }
+
+    /** Returns the second number. */
+    public integer minor()
+    {
+        return minorPart;
+    }
+
+    /** Returns the third number. */
+    public integer patch()
+    {
+        return patchPart;
+    }
+
+    /** Returns what follows the `-`, such as `beta.1`, or an empty string. */
+    public string prerelease()
+    {
+        return pre;
+    }
+
+    /** Returns what follows the `+`, or an empty string. */
+    public string build()
+    {
+        return info;
+    }
+
+    /** Returns whether this version comes before a finished one. */
+    public boolean isPrerelease()
+    {
+        return !pre.isEmpty();
+    }
+
+    /** Returns the next version that may break users. */
+    public Version nextMajor()
+    {
+        return new Version(majorPart + 1, 0, 0);
+    }
+
+    /** Returns the next version with additions. */
+    public Version nextMinor()
+    {
+        return new Version(majorPart, minorPart + 1, 0);
+    }
+
+    /** Returns the next version with fixes; for a prerelease, the finished version. */
+    public Version nextPatch()
+    {
+        return new Version(majorPart, minorPart, isPrerelease() ? patchPart : patchPart + 1);
+    }
+
+    /**
+     * Compares by precedence.
+     *
+     * @param other the other version
+     * @return -1, 0 or 1
+     */
+    @Override
+    public integer compareTo(Version other)
+    {
+        integer order = majorPart.compareTo(other.majorPart);
+        if (order == 0)
+        {
+            order = minorPart.compareTo(other.minorPart);
+        }
+        if (order == 0)
+        {
+            order = patchPart.compareTo(other.patchPart);
+        }
+        return order != 0 ? order : comparePrerelease(pre, other.pre);
+    }
+
+    /**
+     * Returns whether two versions are the same, build information included.
+     *
+     * @param other the other object
+     * @return whether they are the same
+     */
+    @Override
+    public boolean equals(Object? other)
+    {
+        return other is Version v && toString() == v.toString();
+    }
+
+    /** Returns the same number for equal versions. */
+    @Override
+    public integer hashCode()
+    {
+        return toString().hashCode();
+    }
+
+    /** Returns the version as it is written. */
+    @Override
+    public string toString()
+    {
+        return majorPart + "." + minorPart + "." + patchPart + (pre.isEmpty() ? "" : "-" + pre)
+            + (info.isEmpty() ? "" : "+" + info);
+    }
+}
+
+integer comparePrerelease(string a, string b)
+{
+    if (a.isEmpty() || b.isEmpty())
+    {
+        // A finished version comes after its prereleases
+        return a == b ? 0 : a.isEmpty() ? 1 : -1;
+    }
+    string[] left = split(a, ".");
+    string[] right = split(b, ".");
+    for (integer i = 0; i < left.length() && i < right.length(); i++)
+    {
+        boolean leftNumber = digits(left[i]);
+        boolean rightNumber = digits(right[i]);
+        integer order = 0;
+        if (leftNumber && rightNumber)
+        {
+            // Without leading zeros, the longer number is the larger one
+            order = left[i].length().compareTo(right[i].length());
+        }
+        else if (leftNumber != rightNumber)
+        {
+            order = leftNumber ? -1 : 1;
+        }
+        if (order == 0)
+        {
+            order = left[i].compareTo(right[i]);
+        }
+        if (order != 0)
+        {
+            return order;
+        }
+    }
+    return left.length().compareTo(right.length());
+}
+
+boolean digits(string text)
+{
+    for (character c : text.chars())
+    {
+        if (!isDigit(c))
+        {
+            return false;
+        }
+    }
+    return !text.isEmpty();
+}
+
+/** Whether every part between dots is made of letters, digits and `-`. */
+boolean identifiers(string text, boolean zerosAllowed)
+{
+    for (string part : split(text, "."))
+    {
+        if (part.isEmpty()
+            || (!zerosAllowed && digits(part) && part.length() > 1 && part.startsWith("0")))
+        {
+            return false;
+        }
+        for (character c : part.chars())
+        {
+            if (!isLetter(c) && !isDigit(c) && c != '-')
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/**
+ * Reads a version.
+ *
+ * @param text such as `1.4.0`, without a `v`
+ * @return the version, or a failure that says what is wrong
+ */
+export Result<Version> parse(string text)
+{
+    string problem = "`" + text + "` is not a version like 1.2.3";
+    string rest = text;
+    string info = "";
+    integer plus = rest.indexOf("+");
+    if (plus >= 0)
+    {
+        info = rest.substring(plus + 1, rest.length());
+        rest = rest.substring(0, plus);
+        if (!identifiers(info, true))
+        {
+            return failure<Version>(problem);
+        }
+    }
+    string pre = "";
+    integer dash = rest.indexOf("-");
+    if (dash >= 0)
+    {
+        pre = rest.substring(dash + 1, rest.length());
+        rest = rest.substring(0, dash);
+        if (!identifiers(pre, false))
+        {
+            return failure<Version>(problem);
+        }
+    }
+    string[] parts = split(rest, ".");
+    if (parts.length() != 3)
+    {
+        return failure<Version>(problem);
+    }
+    integer[] numbers = new integer[3];
+    for (integer i = 0; i < 3; i++)
+    {
+        integer? number = digits(parts[i]) && (parts[i].length() == 1 || !parts[i].startsWith("0")) ? tryParseInteger(
+            parts[i]
+        ) : null;
+        if (number == null)
+        {
+            return failure<Version>(problem);
+        }
+        numbers[i] = number;
+    }
+    return ok(new Version(numbers[0], numbers[1], numbers[2], pre, info));
+}
+
+/** One comparison, such as `>=1.2.0`. */
+struct Bound
+{
+    string sign;
+    Version version;
+}
+
+/**
+ * Which versions are acceptable, such as `^1.2.0` or `>=1.2.0 <2.0.0`.
+ */
+export final class Range
+{
+    private List<Bound> bounds;
+    private string written;
+
+    private Range(List<Bound> bounds, string written)
+    {
+        this.bounds = bounds;
+        this.written = written;
+    }
+
+    /** Reads a range. {@link parseRange} says how to write one. */
+    public static Result<Range> parse(string text)
+    {
+        List<Bound> bounds = new List<Bound>();
+        boolean any = false;
+        for (string piece : split(text.trim(), " "))
+        {
+            if (piece.isEmpty())
+            {
+                continue;
+            }
+            any = true;
+            if (piece == "*")
+            {
+                continue;
+            }
+            string sign = "=";
+            integer skip = 0;
+            for (string candidate : [">=", "<=", ">", "<", "=", "^", "~"])
+            {
+                if (skip == 0 && piece.startsWith(candidate))
+                {
+                    sign = candidate;
+                    skip = candidate.length();
+                }
+            }
+            Result<Version> parsed = parseVersion(piece.substring(skip, piece.length()));
+            if (!parsed.isOk())
+            {
+                return failure<Range>(parsed.error());
+            }
+            Version version = parsed.value();
+            if (sign == "^" || sign == "~")
+            {
+                Version end = sign == "~" || (version.major() == 0 && version.minor() > 0) ? version.nextMinor() : version.major()
+                    > 0 ? version.nextMajor() : new Version(0, 0, version.patch() + 1);
+                bounds.add(Bound { sign: ">=", version: version });
+                bounds.add(Bound { sign: "<", version: end });
+            }
+            else
+            {
+                bounds.add(Bound { sign: sign, version: version });
+            }
+        }
+        return any ? ok(new Range(bounds, text.trim())) : failure<Range>(
+            "a range cannot be empty; use * for every version"
+        );
+    }
+
+    /**
+     * Returns whether a version is in this range.
+     *
+     * @param version the version
+     * @return `true` when it passes every part of the range
+     */
+    public boolean contains(Version version)
+    {
+        boolean mentioned = !version.isPrerelease();
+        for (Bound bound : bounds)
+        {
+            integer order = version.compareTo(bound.version);
+            boolean fits = switch (bound.sign)
+            {
+                case ">=" -> order >= 0;
+                case ">" -> order > 0;
+                case "<=" -> order <= 0;
+                case "<" -> order < 0;
+                default -> order == 0;
+            };
+            if (!fits)
+            {
+                return false;
+            }
+            Version b = bound.version;
+            mentioned = mentioned
+                || (b.isPrerelease() && b.major() == version.major() && b.minor() == version.minor()
+                && b.patch() == version.patch());
+        }
+        // Nobody gets a prerelease without asking for one of the same version
+        return mentioned;
+    }
+
+    /** Returns the range as it was written. */
+    @Override
+    public string toString()
+    {
+        return written;
+    }
+}
+
+/**
+ * Reads a range: one or more parts with spaces between them, which must all fit.
+ *
+ * - `1.2.3` or `=1.2.3`: exactly this version
+ * - `>=1.2.3`, `>1.2.3`, `<=1.2.3`, `<1.2.3`
+ * - `^1.2.3`: up to the next version that may break users, `<2.0.0`; `^0.2.3` is `<0.3.0`
+ * - `~1.2.3`: only newer fixes, `<1.3.0`
+ * - `*`: every finished version
+ *
+ * @param text the range
+ * @return the range, or a failure that says what is wrong
+ */
+export Result<Range> parseRange(string text)
+{
+    return Range.parse(text);
+}
+
+/**
+ * Finds the highest version in a range.
+ *
+ * @param versions the versions to choose from
+ * @param range which ones are acceptable
+ * @return the highest one, or null when none is in the range
+ */
+export Version? highest(List<Version> versions, Range range)
+{
+    Version? best = null;
+    for (Version version : versions)
+    {
+        if (range.contains(version) && (best == null || version.compareTo(best) > 0))
+        {
+            best = version;
+        }
+    }
+    return best;
+}
+
+// Inside Range, `parse` means Range.parse
+Result<Version> parseVersion(string text)
+{
+    return parse(text);
+}

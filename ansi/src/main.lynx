@@ -1,0 +1,181 @@
+// ansi: terminal colors and styles.
+import { StringBuilder } from "lynx:strings";
+import { environment } from "lynx:system";
+
+/**
+ * Colors text, or leaves it alone when colors are off.
+ *
+ * Make one with {@link styler} and pass it to whatever prints, so that one decision covers the
+ * whole program.
+ */
+export final class Styler
+{
+    private boolean on;
+
+    /**
+     * Creates a styler.
+     *
+     * @param on whether to add colors
+     */
+    public Styler(boolean on)
+    {
+        this.on = on;
+    }
+
+    /**
+     * Returns whether this styler adds colors.
+     *
+     * @return `true` when it does
+     */
+    public boolean isOn()
+    {
+        return on;
+    }
+
+    string paint(string start, string end, string text)
+    {
+        return on && !text.isEmpty() ? "\u{1B}[" + start + "m" + text + "\u{1B}[" + end + "m" : text;
+    }
+
+    /** Makes text bold. */
+    public string bold(string text)
+    {
+        return paint("1", "22", text);
+    }
+
+    /** Makes text less bright. */
+    public string dim(string text)
+    {
+        return paint("2", "22", text);
+    }
+
+    /** Underlines text. */
+    public string underline(string text)
+    {
+        return paint("4", "24", text);
+    }
+
+    /** Makes text red, for errors. */
+    public string red(string text)
+    {
+        return paint("31", "39", text);
+    }
+
+    /** Makes text green, for success. */
+    public string green(string text)
+    {
+        return paint("32", "39", text);
+    }
+
+    /** Makes text yellow, for warnings. */
+    public string yellow(string text)
+    {
+        return paint("33", "39", text);
+    }
+
+    /** Makes text blue. */
+    public string blue(string text)
+    {
+        return paint("34", "39", text);
+    }
+
+    /** Makes text cyan, for names and links. */
+    public string cyan(string text)
+    {
+        return paint("36", "39", text);
+    }
+
+    /** Makes text gray, for details. */
+    public string gray(string text)
+    {
+        return paint("90", "39", text);
+    }
+
+    /**
+     * Gives text any color, on terminals with 24-bit color.
+     *
+     * @param red the red part, 0 to 255
+     * @param green the green part, 0 to 255
+     * @param blue the blue part, 0 to 255
+     * @param text the text
+     * @return the colored text
+     */
+    public string color(integer red, integer green, integer blue, string text)
+    {
+        return paint("38;2;" + part(red) + ";" + part(green) + ";" + part(blue), "39", text);
+    }
+}
+
+integer part(integer value)
+{
+    return value < 0 ? 0 : value > 255 ? 255 : value;
+}
+
+/**
+ * Creates a styler that does what the environment asks for.
+ *
+ * Colors are off with `NO_COLOR` or `TERM=dumb`, and on with `CLICOLOR_FORCE`. Otherwise
+ * `fallback` decides: Lynx cannot tell yet whether the output is a terminal.
+ *
+ * @param fallback whether to use colors when the environment does not say
+ * @return the styler
+ */
+export Styler styler(boolean fallback)
+{
+    if (!(environment("NO_COLOR") ?? "").isEmpty())
+    {
+        return new Styler(false);
+    }
+    string force = environment("CLICOLOR_FORCE") ?? "";
+    if (!force.isEmpty() && force != "0")
+    {
+        return new Styler(true);
+    }
+    return new Styler(fallback && environment("TERM") != "dumb");
+}
+
+/**
+ * Removes colors and styles from text.
+ *
+ * @param text text that may have escape sequences
+ * @return the text that people see
+ */
+export string plain(string text)
+{
+    if (!text.contains("\u{1B}"))
+    {
+        return text;
+    }
+    StringBuilder result = new StringBuilder();
+    character[] all = text.chars();
+    integer i = 0;
+    while (i < all.length())
+    {
+        if (all[i] == '\u{1B}' && i + 1 < all.length() && all[i + 1] == '[')
+        {
+            i += 2;
+            // Parameters, up to the letter that ends the sequence
+            while (i < all.length() && !(all[i] >= '@' && all[i] <= '~'))
+            {
+                i++;
+            }
+        }
+        else
+        {
+            result.append(all[i]);
+        }
+        i++;
+    }
+    return result.toString();
+}
+
+/**
+ * Counts the characters that people see, without colors and styles.
+ *
+ * @param text the text
+ * @return the number of characters
+ */
+export integer width(string text)
+{
+    return plain(text).chars().length();
+}

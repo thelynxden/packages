@@ -1,0 +1,74 @@
+import { List, Map } from "lynx:collections";
+import { Test, assertEquals, assertFalse, assertNull, assertThrows, assertTrue } from "lynx:testing";
+import { Pair, all, any, chunks, count, distinct, find, fold, groupBy, joinText, listOf, range, reversed, skip, sortBy, take, zip } from "./main.lynx";
+
+string show<T>(List<T> list)
+{
+    return joinText(list, " ");
+}
+
+@Test
+void rangesAndFolds()
+{
+    assertEquals("1 2 3", show(range(1, 4)));
+    assertEquals(0, range(4, 1).size());
+    assertEquals(10, fold<integer, integer>(range(1, 5), 0, (sum, n) -> sum + n));
+    assertEquals("", show(new List<string>()));
+}
+
+@Test
+void testsOnItems()
+{
+    List<integer> n = range(1, 6);
+    assertTrue(any<integer>(n, i -> i == 5));
+    assertFalse(any<integer>(new List<integer>(), i -> true));
+    assertTrue(all<integer>(new List<integer>(), i -> false));
+    assertFalse(all<integer>(n, i -> i < 5));
+    assertEquals(2, count<integer>(n, i -> i % 2 == 0));
+    assertEquals(3, find<integer>(n, i -> i > 2) ?? 0);
+    assertNull(find<integer>(n, i -> i > 9));
+}
+
+@Test
+void sortingIsStableAndLeavesTheList()
+{
+    List<string> words = listOf(["pear", "fig", "apple", "kiwi", "date", "nut"]);
+    assertEquals(
+        "fig nut pear kiwi date apple",
+        show(sortBy<string, integer>(words, w -> w.length()))
+    );
+    assertEquals("apple date fig kiwi nut pear", show(sortBy<string, string>(words, w -> w)));
+    assertEquals("pear fig apple kiwi date nut", show(words));
+    List<integer> many = range(0, 1000);
+    assertEquals("999 998 997", show(take(sortBy<integer, integer>(many, n -> -n), 3)));
+}
+
+@Test
+void groupingKeepsOrder()
+{
+    Map<integer, List<string>> byLength = groupBy<string, integer>(
+        listOf(["aa", "b", "cc", "d"]),
+        w -> w.length()
+    );
+    assertEquals("2 1", show(byLength.keys()));
+    assertEquals("aa cc", show(byLength.get(2)!!));
+    assertEquals("3 1 2", show(distinct(listOf([3, 1, 3, 2, 1]))));
+}
+
+@Test
+void pieces()
+{
+    List<integer> n = range(1, 6);
+    assertEquals("5 4 3 2 1", show(reversed(n)));
+    assertEquals("1 2", show(take(n, 2)));
+    assertEquals(5, take(n, 99).size());
+    assertEquals("4 5", show(skip(n, 3)));
+    assertEquals(5, skip(n, -1).size());
+    List<List<integer>> parts = chunks(n, 2);
+    assertEquals(3, parts.size());
+    assertEquals("5", show(parts.get(2)));
+    assertThrows(() -> { chunks(n, 0); });
+    List<Pair<integer, string>> pairs = zip(n, listOf(["a", "b"]));
+    assertEquals(2, pairs.size());
+    assertEquals("b", pairs.get(1).second);
+}

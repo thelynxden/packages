@@ -1,0 +1,10 @@
+Project:
+  Name: sequences
+  Version: 0.1.0
+  Description: Sort, group, reduce and combine lists
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/sequences
+  Keywords: [collections, core]
+
+Output:
+  Type: Library

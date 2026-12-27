@@ -1,0 +1,187 @@
+// expect: checks for tests that read like a sentence and explain what went wrong.
+import { List } from "lynx:collections";
+import { split } from "lynx:strings";
+import { fail } from "lynx:testing";
+
+/**
+ * Checks about one value. {@link expect} creates it.
+ *
+ * Each check returns the same object, so checks can follow each other. A check that does not
+ * hold throws an `AssertionException`, which makes the test fail.
+ *
+ * @param <T> the value's type
+ */
+export final class Expectation<T>
+{
+    private T actual;
+
+    /**
+     * Creates checks for a value. {@link expect} is shorter.
+     *
+     * @param actual the value to check
+     */
+    public Expectation(T actual)
+    {
+        this.actual = actual;
+    }
+
+    /**
+     * Checks that the value equals another.
+     *
+     * @param expected the value it should be
+     * @return this object
+     */
+    public Expectation<T> toBe(T expected)
+    {
+        if (!expected.equals(actual))
+        {
+            fail(difference("" + expected, "" + actual));
+        }
+        return this;
+    }
+
+    /**
+     * Checks that the value does not equal another.
+     *
+     * @param unexpected the value it should not be
+     * @return this object
+     */
+    public Expectation<T> notToBe(T unexpected)
+    {
+        if (unexpected.equals(actual))
+        {
+            fail("expected anything but " + unexpected);
+        }
+        return this;
+    }
+
+    /**
+     * Checks that the value passes a test of your own.
+     *
+     * @param what what the value should be, such as `an even number`
+     * @param test the test
+     * @return this object
+     */
+    public Expectation<T> toSatisfy(string what, Predicate<T> test)
+    {
+        if (!test.test(actual))
+        {
+            fail("expected " + what + ", but it was " + actual);
+        }
+        return this;
+    }
+}
+
+/**
+ * Starts a check.
+ *
+ * @param <T> the value's type
+ * @param actual the value to check
+ * @return the checks for it
+ * @example
+ * expect(add(2, 2)).toBe(4);
+ */
+export Expectation<T> expect<T>(T actual)
+{
+    return new Expectation<T>(actual);
+}
+
+/** What differs between two texts. For several lines, it is the first line that does. */
+string difference(string expected, string actual)
+{
+    if (!expected.contains("\n") && !actual.contains("\n"))
+    {
+        return "expected " + expected + ", but it was " + actual;
+    }
+    string[] left = split(expected, "\n");
+    string[] right = split(actual, "\n");
+    for (integer i = 0; i < left.length() && i < right.length(); i++)
+    {
+        if (left[i] != right[i])
+        {
+            return "line " + (i + 1) + " differs\n  expected: " + left[i] + "\n  actual:   "
+                + right[i];
+        }
+    }
+    return "expected " + left.length() + " lines, but there are " + right.length();
+}
+
+/**
+ * Checks that text contains other text.
+ *
+ * @param text the text to look in
+ * @param part what it should contain
+ */
+export void expectContains(string text, string part)
+{
+    if (!text.contains(part))
+    {
+        fail("expected text with `" + part + "`, but it was `" + text + "`");
+    }
+}
+
+/**
+ * Checks the items of a list, and names the first one that differs.
+ *
+ * @param <T> the items' type
+ * @param list the list to check
+ * @param expected the items it should have, in order
+ */
+export void expectItems<T>(List<T> list, T[] expected)
+{
+    for (integer i = 0; i < list.size() && i < expected.length(); i++)
+    {
+        if (!expected[i].equals(list.get(i)))
+        {
+            fail("item " + i + " should be " + expected[i] + ", but it was " + list.get(i));
+        }
+    }
+    if (list.size() != expected.length())
+    {
+        fail("expected " + expected.length() + " items, but there are " + list.size() + ": " + list);
+    }
+}
+
+/**
+ * Checks that two numbers are close, for results that are rounded.
+ *
+ * @param actual the number to check
+ * @param expected the number it should be near
+ * @param tolerance the largest allowed difference
+ */
+export void expectNear(double actual, double expected, double tolerance)
+{
+    double difference = actual > expected ? actual - expected : expected - actual;
+    // Written this way around, NaN fails
+    if (!(difference <= tolerance))
+    {
+        fail("expected " + expected + " within " + tolerance + ", but it was " + actual);
+    }
+}
+
+/**
+ * Checks that code throws, and that the message says why.
+ *
+ * @param part text that the exception's message should contain
+ * @param code the code to run
+ * @return the exception, for more checks
+ */
+export Exception expectThrows(string part, Action code)
+{
+    Exception? caught = null;
+    try
+    {
+        code.run();
+    }
+    catch (Exception error)
+    {
+        caught = error;
+    }
+    if (caught == null)
+    {
+        fail("expected an exception with `" + part + "`, but nothing was thrown");
+    }
+    Exception error = caught!!;
+    expectContains(error.message, part);
+    return error;
+}

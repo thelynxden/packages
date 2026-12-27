@@ -1,0 +1,77 @@
+import { List } from "lynx:collections";
+import { Test, assertEquals, assertFalse, assertNull, assertTrue } from "lynx:testing";
+import { camelCase, capitalize, characters, closest, distance, indent, isBlank, kebabCase, lines, pascalCase, plural, slug, snakeCase, truncate, words, wrap } from "./main.lynx";
+
+@Test
+void namesInEveryStyle()
+{
+    for (string name : ["userName", "UserName", "user_name", "user-name", "User name", "__user__name"])
+    {
+        assertEquals("userName", camelCase(name));
+        assertEquals("UserName", pascalCase(name));
+        assertEquals("user_name", snakeCase(name));
+        assertEquals("user-name", kebabCase(name));
+    }
+    assertEquals("http-server2-go", kebabCase("HTTPServer2Go"));
+    assertEquals("parse-json", kebabCase("parseJSON"));
+    assertEquals(0, words("--").size());
+    assertEquals("Émile", capitalize("Émile"));
+    assertEquals("", capitalize(""));
+}
+
+@Test
+void linesAndIndents()
+{
+    assertEquals(3, lines("a\r\nb\n\n").size());
+    assertEquals("b", lines("a\r\nb\n").get(1));
+    assertEquals(0, lines("").size());
+    assertEquals("  a\n\n  b", indent("a\n\nb", "  "));
+}
+
+@Test
+void wrapping()
+{
+    assertEquals("the quick\nbrown fox", wrap("the quick brown fox", 10));
+    assertEquals("a\nextraordinary\nb", wrap("a extraordinary b", 5));
+    assertEquals("one\n\ntwo", wrap("one\n\ntwo", 80));
+    assertEquals("éé éé\néé", wrap("éé éé éé", 5));
+}
+
+@Test
+void shortening()
+{
+    assertEquals("hello", truncate("hello", 5));
+    assertEquals("he...", truncate("hello!", 5));
+    assertEquals("éé...", truncate("éééééé", 5));
+    assertEquals("..", truncate("hello", 2));
+    assertEquals("", truncate("hello", -1));
+    assertEquals("hello-world", slug("  Hello, World! "));
+    assertEquals(1, characters("é"));
+}
+
+@Test
+void suggestions()
+{
+    assertEquals(0, distance("", ""));
+    assertEquals(3, distance("kitten", "sitting"));
+    assertEquals(3, distance("", "abc"));
+    List<string> commands = new List<string>();
+    for (string c : ["build", "run", "test", "publish"])
+    {
+        commands.add(c);
+    }
+    assertEquals("build", closest("biuld", commands) ?? "");
+    assertEquals("publish", closest("PUBLSH", commands) ?? "");
+    assertEquals("run", closest("rn", commands) ?? "");
+    assertNull(closest("deploy", commands));
+    assertNull(closest("", commands));
+}
+
+@Test
+void smallThings()
+{
+    assertTrue(isBlank(" \t\n"));
+    assertFalse(isBlank(" x"));
+    assertEquals("1 file", plural(1, "file", "files"));
+    assertEquals("0 files", plural(0, "file", "files"));
+}

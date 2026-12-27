@@ -1,0 +1,48 @@
+import { Test, assertEquals, assertThrows, assertTrue, assertFalse } from "lynx:testing";
+import { parseInteger } from "lynx:strings";
+import { Result, attempt, failure, ok } from "./main.lynx";
+
+Result<integer> number(string text)
+{
+    return attempt<integer>(() -> parseInteger(text)).context("not a number");
+}
+
+Result<integer> half(integer n)
+{
+    return n % 2 == 0 ? ok(n / 2) : failure<integer>(n + " is odd");
+}
+
+@Test
+void successHoldsItsValue()
+{
+    Result<integer> r = number("42");
+    assertTrue(r.isOk());
+    assertEquals(42, r.value());
+    assertEquals("", r.error());
+    assertEquals("ok(42)", r.toString());
+}
+
+@Test
+void failureHoldsItsMessage()
+{
+    Result<integer> r = number("x");
+    assertFalse(r.isOk());
+    assertTrue(r.error().startsWith("not a number: "));
+    assertEquals(7, r.orElse(7));
+    assertEquals(r.error(), assertThrows(() -> { r.value(); }).message);
+}
+
+@Test
+void stepsStopAtTheFirstFailure()
+{
+    assertEquals("ok(5)", number("10").then<integer>(n -> half(n)).toString());
+    assertEquals(
+        "failure(5 is odd)",
+        number("10").then<integer>(n -> half(n))
+            .then<integer>(n -> half(n))
+            .then<integer>(n -> half(n))
+            .toString()
+    );
+    assertEquals("n=3", number("3").map<string>(n -> "n=" + n).value());
+    assertFalse(number("?").map<string>(n -> "n=" + n).isOk());
+}

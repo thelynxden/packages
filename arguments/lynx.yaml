@@ -1,0 +1,16 @@
+Project:
+  Name: arguments
+  Version: 0.1.0
+  Description: Read command-line options and write the help for them
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/arguments
+  Keywords: [terminal, cli]
+
+Dependencies:
+  - Name: result
+    Version: 0.1.0
+  - Name: text
+    Version: 0.1.0
+
+Output:
+  Type: Library

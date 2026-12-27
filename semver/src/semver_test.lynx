@@ -1,0 +1,100 @@
+import { List, sort } from "lynx:collections";
+import { Test, assertEquals, assertFalse, assertNull, assertTrue } from "lynx:testing";
+import { Range, Version, highest, parse, parseRange } from "./main.lynx";
+
+Version v(string text)
+{
+    return parse(text).value();
+}
+
+boolean fits(string range, string version)
+{
+    return parseRange(range).value().contains(v(version));
+}
+
+@Test
+void readsAndWrites()
+{
+    for (string text : ["0.0.0", "1.2.3", "10.20.30", "1.0.0-alpha.1", "1.0.0-0.3.7", "1.0.0-x-y", "1.0.0+001", "1.0.0-rc.1+build.5"])
+    {
+        assertEquals(text, v(text).toString());
+    }
+    assertEquals("rc.1", v("1.0.0-rc.1+b").prerelease());
+    assertEquals("b", v("1.0.0-rc.1+b").build());
+    assertEquals(v("1.2.3"), new Version(1, 2, 3));
+}
+
+@Test
+void refusesOtherText()
+{
+    for (string text : ["", "1", "1.2", "1.2.3.4", "v1.2.3", "01.2.3", "1.-2.3", "1.2.3-", "1.2.3-01", "1.2.3-a..b", "1.2.3+", "1.2.3-é", "99999999999.0.0", " 1.2.3"])
+    {
+        assertFalse(parse(text).isOk());
+    }
+    assertEquals("`x` is not a version like 1.2.3", parse("x").error());
+}
+
+@Test
+void ordersAsTheStandardSays()
+{
+    string[] inOrder = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0", "1.9.0", "1.10.0", "2.0.0"];
+    List<Version> versions = new List<Version>();
+    for (integer i = inOrder.length() - 1; i >= 0; i--)
+    {
+        versions.add(v(inOrder[i]));
+    }
+    sort(versions);
+    for (integer i = 0; i < inOrder.length(); i++)
+    {
+        assertEquals(inOrder[i], versions.get(i).toString());
+    }
+    assertEquals(0, v("1.0.0+a").compareTo(v("1.0.0+b")));
+}
+
+@Test
+void ranges()
+{
+    assertTrue(fits("^1.2.0", "1.9.9"));
+    assertFalse(fits("^1.2.0", "2.0.0"));
+    assertFalse(fits("^1.2.0", "1.1.9"));
+    assertFalse(fits("^0.2.3", "0.3.0"));
+    assertTrue(fits("^0.2.3", "0.2.9"));
+    assertFalse(fits("^0.0.3", "0.0.4"));
+    assertFalse(fits("~1.2.3", "1.3.0"));
+    assertTrue(fits(">=1.0.0  <2.0.0", "1.5.0"));
+    assertFalse(fits(">1.0.0", "1.0.0"));
+    assertTrue(fits("=1.0.0", "1.0.0"));
+    assertTrue(fits("*", "0.0.1"));
+    assertFalse(parseRange("  ").isOk());
+    assertFalse(parseRange("^1").isOk());
+}
+
+@Test
+void prereleasesOnlyWhenAsked()
+{
+    assertFalse(fits("^1.0.0", "1.5.0-beta.1"));
+    assertFalse(fits("*", "1.0.0-beta.1"));
+    assertFalse(fits("^1.0.0", "2.0.0-beta.1"));
+    assertTrue(fits("^1.5.0-beta.1", "1.5.0-beta.2"));
+}
+
+@Test
+void picksTheHighest()
+{
+    List<Version> versions = new List<Version>();
+    for (string text : ["1.0.0", "1.10.0", "1.9.0", "2.0.0", "1.11.0-rc.1"])
+    {
+        versions.add(v(text));
+    }
+    assertEquals("1.10.0", highest(versions, parseRange("^1.0.0").value())?.toString() ?? "");
+    assertNull(highest(versions, parseRange("^3.0.0").value()));
+}
+
+@Test
+void nextVersions()
+{
+    assertEquals("2.0.0", v("1.2.3").nextMajor().toString());
+    assertEquals("1.3.0", v("1.2.3").nextMinor().toString());
+    assertEquals("1.2.4", v("1.2.3").nextPatch().toString());
+    assertEquals("1.2.3", v("1.2.3-rc.1").nextPatch().toString());
+}

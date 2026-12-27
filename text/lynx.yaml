@@ -1,0 +1,10 @@
+Project:
+  Name: text
+  Version: 0.1.0
+  Description: Change case, wrap, indent, shorten and compare text
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/text
+  Keywords: [text, core]
+
+Output:
+  Type: Library

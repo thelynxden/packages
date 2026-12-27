@@ -1,0 +1,151 @@
+// tables: rows of text in columns that line up.
+import { List } from "lynx:collections";
+import { StringBuilder, repeat } from "lynx:strings";
+import { Styler, width } from "ansi";
+
+/** Where the text of a column goes. */
+export enum Align
+{
+    /** At the start of the column. */
+    LEFT,
+    /** At the end, for numbers. */
+    RIGHT
+}
+
+/**
+ * A table to print.
+ *
+ * Cells may have colors from the `ansi` package: they do not count for the width.
+ *
+ * @example
+ * Table table = new Table(["Name", "Size"]).align(1, Align.RIGHT);
+ * table.row(["main.lynx", "1204"]);
+ * println(table);
+ */
+export final class Table
+{
+    private string[] columns;
+    private boolean[] right;
+    private List<string[]> rows = new List<string[]>();
+
+    /**
+     * Creates a table without rows.
+     *
+     * @param columns the headings, one for each column
+     */
+    public Table(string[] columns)
+    {
+        this.columns = columns;
+        this.right = new boolean[columns.length()];
+    }
+
+    /**
+     * Sets where the text of a column goes.
+     *
+     * @param column the column's number, from 0
+     * @param side the side
+     * @return this table
+     * @throws IndexOutOfBoundsException when there is no such column
+     */
+    public Table align(integer column, Align side)
+    {
+        right[column] = side == Align.RIGHT;
+        return this;
+    }
+
+    /**
+     * Adds a row.
+     *
+     * @param cells one text for each column; missing ones stay empty
+     * @return this table
+     * @throws InvalidStateException when there are more cells than columns
+     */
+    public Table row(string[] cells)
+    {
+        if (cells.length() > columns.length())
+        {
+            throw new InvalidStateException("the row has " + cells.length()
+                + " cells, but the table has " + columns.length() + " columns");
+        }
+        rows.add(cells);
+        return this;
+    }
+
+    /**
+     * Returns the number of rows, without the headings.
+     *
+     * @return the number of rows
+     */
+    public integer size()
+    {
+        return rows.size();
+    }
+
+    /**
+     * Writes the table with styled headings.
+     *
+     * @param style how to draw the headings and the line below them
+     * @return the lines, without a line break at the end
+     */
+    public string render(Styler style)
+    {
+        integer[] widths = new integer[columns.length()];
+        for (integer i = 0; i < columns.length(); i++)
+        {
+            widths[i] = width(columns[i]);
+            for (string[] cells : rows)
+            {
+                if (i < cells.length() && width(cells[i]) > widths[i])
+                {
+                    widths[i] = width(cells[i]);
+                }
+            }
+        }
+        string[] headings = new string[columns.length()];
+        string[] rules = new string[columns.length()];
+        for (integer i = 0; i < columns.length(); i++)
+        {
+            headings[i] = style.bold(columns[i]);
+            rules[i] = style.gray(repeat("-", widths[i]));
+        }
+        StringBuilder result = new StringBuilder();
+        result.append(line(headings, widths));
+        result.append("\n");
+        result.append(line(rules, widths));
+        for (string[] cells : rows)
+        {
+            result.append("\n");
+            result.append(line(cells, widths));
+        }
+        return result.toString();
+    }
+
+    string line(string[] cells, integer[] widths)
+    {
+        StringBuilder result = new StringBuilder();
+        // Spaces are only written before more text, so that no line ends with them
+        integer gap = 0;
+        for (integer i = 0; i < cells.length(); i++)
+        {
+            string cell = cells[i];
+            integer missing = widths[i] - width(cell);
+            integer before = gap + (right[i] ? missing : 0);
+            if (cell.isEmpty())
+            {
+                gap += widths[i] + 2;
+                continue;
+            }
+            result.append(repeat(" ", before));
+            result.append(cell);
+            gap = (right[i] ? 0 : missing) + 2;
+        }
+        return result.toString();
+    }
+
+    /** Returns the table without colors. */
+    @Override
+    public string toString()
+    {
+        return render(new Styler(false));
+    }
+}

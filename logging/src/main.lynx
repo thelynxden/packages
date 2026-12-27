@@ -1,0 +1,366 @@
+// logging: messages with levels and fields, sent to outputs of your choice.
+import { List } from "lynx:collections";
+import { append } from "lynx:filesystem";
+import { StringBuilder, padRight } from "lynx:strings";
+import { Styler, styler } from "ansi";
+
+/** How important a message is, from the least to the most. */
+export enum Level
+{
+    /** Details for finding a problem. */
+    DEBUG,
+    /** What the program does. */
+    INFO,
+    /** Something is odd, but the program goes on. */
+    WARN,
+    /** Something failed. */
+    ERROR
+}
+
+/** A named value that belongs to a message, such as `port=8080`. */
+export struct Field
+{
+    /** The name. */
+    string name;
+    /** The value as text. */
+    string value;
+}
+
+/**
+ * Creates a field.
+ *
+ * @param <T> the value's type
+ * @param name the name
+ * @param value the value; its `toString()` is kept
+ * @return the field
+ */
+export Field field<T>(string name, T value)
+{
+    return Field { name: name, value: value.toString() };
+}
+
+final Field[] NO_FIELDS = [];
+
+/** One message with everything that belongs to it. */
+export struct Entry
+{
+    /** How important it is. */
+    Level level;
+    /** The logger's name, or an empty string. */
+    string logger;
+    /** The message. */
+    string message;
+    /** Its fields, the logger's own first. */
+    Field[] fields;
+}
+
+/** Where messages go. Implement it to send them somewhere else. */
+export interface Output
+{
+    /**
+     * Handles one message.
+     *
+     * @param entry the message
+     */
+    void write(Entry entry);
+}
+
+/**
+ * Writes a message in one line: `INFO  server: started port=8080`.
+ *
+ * Line breaks in the message and fields become `\n`, so that one message is always one line.
+ *
+ * @param entry the message
+ * @param style colors for the level and the fields
+ * @return the line
+ */
+export string line(Entry entry, Styler style)
+{
+    string name = padRight(entry.level.name(), 5, ' ');
+    string level = switch (entry.level)
+    {
+        case DEBUG -> style.gray(name);
+        case INFO -> style.cyan(name);
+        case WARN -> style.yellow(name);
+        case ERROR -> style.red(name);
+    };
+    StringBuilder result = new StringBuilder();
+    result.append(level + " " + (entry.logger.isEmpty() ? "" : entry.logger + ": ")
+        + oneLine(entry.message));
+    for (Field f : entry.fields)
+    {
+        string value = oneLine(f.value);
+        boolean quotes = value.isEmpty() || value.contains(" ") || value.contains("=")
+            || value.contains("\"");
+        result.append(" " + style.dim(f.name + "=") + (quotes ? quoted(value) : value));
+    }
+    return result.toString();
+}
+
+/** Control characters could hide text or forge a line. */
+string oneLine(string text)
+{
+    StringBuilder result = new StringBuilder();
+    for (character c : text.chars())
+    {
+        if (c == '\n')
+        {
+            result.append("\\n");
+        }
+        else if (c == '\r')
+        {
+            result.append("\\r");
+        }
+        else if (c >= ' ' && c != '\u{7F}')
+        {
+            result.append(c);
+        }
+        else
+        {
+            result.append(c == '\t' ? " " : "?");
+        }
+    }
+    return result.toString();
+}
+
+string quoted(string text)
+{
+    StringBuilder result = new StringBuilder();
+    result.append("\"");
+    for (character c : text.chars())
+    {
+        if (c == '"')
+        {
+            result.append("\\");
+        }
+        result.append(c);
+    }
+    return result.toString() + "\"";
+}
+
+/** Prints messages. */
+export final class ConsoleOutput implements Output
+{
+    private Styler style;
+
+    /** Creates an output with colors, unless `NO_COLOR` or `TERM=dumb` is set. */
+    public ConsoleOutput()
+    {
+        this.style = styler(true);
+    }
+
+    /**
+     * Creates an output with a styler of your own.
+     *
+     * @param style decides about colors
+     */
+    public ConsoleOutput(Styler style)
+    {
+        this.style = style;
+    }
+
+    /** Prints one line. */
+    @Override
+    public void write(Entry entry)
+    {
+        println(line(entry, style));
+    }
+}
+
+/** Adds messages to the end of a file, without colors. */
+export final class FileOutput implements Output
+{
+    private string path;
+
+    /**
+     * Creates an output.
+     *
+     * @param path the file; it is created with the first message
+     */
+    public FileOutput(string path)
+    {
+        this.path = path;
+    }
+
+    /** Adds one line. */
+    @Override
+    public void write(Entry entry)
+    {
+        append(path, line(entry, new Styler(false)) + "\n");
+    }
+}
+
+/** Keeps messages in memory, for tests. */
+export final class MemoryOutput implements Output
+{
+    private List<Entry> kept = new List<Entry>();
+
+    /** Creates an output without messages. */
+    public MemoryOutput()
+    {
+    }
+
+    /** Keeps one message. */
+    @Override
+    public void write(Entry entry)
+    {
+        kept.add(entry);
+    }
+
+    /**
+     * Returns the messages so far.
+     *
+     * @return the messages, oldest first
+     */
+    public List<Entry> entries()
+    {
+        return kept;
+    }
+}
+
+/**
+ * Sends messages to outputs when they are important enough.
+ *
+ * @example
+ * Logger log = new Logger("server", Level.INFO).to(new ConsoleOutput());
+ * log.info("started", [field("port", 8080)]);
+ */
+export final class Logger
+{
+    private string name;
+    private Level lowest;
+    private Field[] own = [];
+    private List<Output> outputs = new List<Output>();
+
+    /**
+     * Creates a logger without outputs.
+     *
+     * @param name shown in front of each message; may be empty
+     * @param lowest the least important level to send
+     */
+    public Logger(string name, Level lowest)
+    {
+        this.name = name;
+        this.lowest = lowest;
+    }
+
+    /**
+     * Adds an output.
+     *
+     * @param output where messages go too
+     * @return this logger
+     */
+    public Logger to(Output output)
+    {
+        outputs.add(output);
+        return this;
+    }
+
+    /**
+     * Creates a logger that adds fields to every message, such as a request's number.
+     *
+     * It starts with the outputs that this logger has now.
+     *
+     * @param fields the fields
+     * @return a new logger with the same name and level
+     */
+    public Logger with(Field[] fields)
+    {
+        Logger child = new Logger(name, lowest);
+        child.own = both(own, fields);
+        child.outputs.addAll(outputs);
+        return child;
+    }
+
+    /**
+     * Returns whether messages of a level are sent, to skip work that is only for them.
+     *
+     * @param level the level
+     * @return `true` when they are sent
+     */
+    public boolean isOn(Level level)
+    {
+        return level.ordinal() >= lowest.ordinal();
+    }
+
+    /**
+     * Sends a message with any level.
+     *
+     * @param level how important it is
+     * @param message the message
+     * @param fields values that belong to it
+     */
+    public void log(Level level, string message, Field[] fields)
+    {
+        if (!isOn(level))
+        {
+            return;
+        }
+        Entry entry = Entry { level: level, logger: name, message: message, fields: both(
+            own,
+            fields
+        ) };
+        for (Output output : outputs)
+        {
+            output.write(entry);
+        }
+    }
+
+    /** Sends details for finding a problem. */
+    public void debug(string message)
+    {
+        log(Level.DEBUG, message, NO_FIELDS);
+    }
+
+    /** Sends details for finding a problem, with fields. */
+    public void debug(string message, Field[] fields)
+    {
+        log(Level.DEBUG, message, fields);
+    }
+
+    /** Says what the program does. */
+    public void info(string message)
+    {
+        log(Level.INFO, message, NO_FIELDS);
+    }
+
+    /** Says what the program does, with fields. */
+    public void info(string message, Field[] fields)
+    {
+        log(Level.INFO, message, fields);
+    }
+
+    /** Reports something odd. */
+    public void warn(string message)
+    {
+        log(Level.WARN, message, NO_FIELDS);
+    }
+
+    /** Reports something odd, with fields. */
+    public void warn(string message, Field[] fields)
+    {
+        log(Level.WARN, message, fields);
+    }
+
+    /** Reports a failure. */
+    public void error(string message)
+    {
+        log(Level.ERROR, message, NO_FIELDS);
+    }
+
+    /** Reports a failure, with fields. */
+    public void error(string message, Field[] fields)
+    {
+        log(Level.ERROR, message, fields);
+    }
+}
+
+Field[] both(Field[] first, Field[] second)
+{
+    Field[] result = new Field[first.length() + second.length()];
+    for (integer i = 0; i < result.length(); i++)
+    {
+        result[i] = i < first.length() ? first[i] : second[i - first.length()];
+    }
+    return result;
+}

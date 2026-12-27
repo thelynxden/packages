@@ -1,0 +1,209 @@
+// csv: comma-separated values, as RFC 4180 describes them.
+import { List, Map } from "lynx:collections";
+import { StringBuilder } from "lynx:strings";
+import { Result, failure, ok } from "result";
+
+/**
+ * Reads CSV text into rows of fields.
+ *
+ * Fields in quotes can hold separators, line breaks, and `""` for one quote. Empty lines are
+ * left out. Spaces around a field belong to it.
+ *
+ * @param text the CSV text
+ * @return the rows, or a failure that names the line with the problem
+ * @example
+ * List<List<string>> rows = parse("name,age\nAda,36\n").value();
+ */
+export Result<List<List<string>>> parse(string text)
+{
+    return parse(text, ',');
+}
+
+/**
+ * Reads text with another separator.
+ *
+ * @param text the text
+ * @param separator the character between fields, such as `;` or a tab
+ * @return the rows, or a failure that names the line with the problem
+ */
+export Result<List<List<string>>> parse(string text, character separator)
+{
+    List<List<string>> rows = new List<List<string>>();
+    List<string> row = new List<string>();
+    StringBuilder field = new StringBuilder();
+    character[] all = text.chars();
+    integer i = 0;
+    integer line = 1;
+    // Some programs put a byte order mark first
+    if (all.length() > 0 && all[0] == '\u{FEFF}')
+    {
+        i = 1;
+    }
+    boolean quoted = false;
+    boolean wasQuoted = false;
+    integer opened = 0;
+    while (i < all.length())
+    {
+        character c = all[i];
+        if (quoted)
+        {
+            if (c == '"' && i + 1 < all.length() && all[i + 1] == '"')
+            {
+                field.append(c);
+                i++;
+            }
+            else if (c == '"')
+            {
+                quoted = false;
+            }
+            else
+            {
+                field.append(c);
+            }
+        }
+        else if (c == separator)
+        {
+            row.add(field.toString());
+            field.clear();
+            wasQuoted = false;
+        }
+        else if (c == '\n' || (c == '\r' && i + 1 < all.length() && all[i + 1] == '\n'))
+        {
+            if (c == '\r')
+            {
+                i++;
+            }
+            if (!row.isEmpty() || field.length() > 0 || wasQuoted)
+            {
+                row.add(field.toString());
+                rows.add(row);
+            }
+            row = new List<string>();
+            field.clear();
+            wasQuoted = false;
+        }
+        else if (c == '"' && field.length() == 0 && !wasQuoted)
+        {
+            quoted = true;
+            wasQuoted = true;
+            opened = line;
+        }
+        else if (wasQuoted)
+        {
+            return failure<List<List<string>>>("line " + line
+                + ": there is text after a closing quote");
+        }
+        else if (c == '"')
+        {
+            return failure<List<List<string>>>("line " + line
+                + ": a field with a quote must be in quotes");
+        }
+        else
+        {
+            field.append(c);
+        }
+        if (all[i] == '\n')
+        {
+            line++;
+        }
+        i++;
+    }
+    if (quoted)
+    {
+        return failure<List<List<string>>>("line " + opened + ": the quote is never closed");
+    }
+    if (!row.isEmpty() || field.length() > 0 || wasQuoted)
+    {
+        row.add(field.toString());
+        rows.add(row);
+    }
+    return ok(rows);
+}
+
+/**
+ * Reads CSV whose first row names the columns.
+ *
+ * @param text the CSV text
+ * @return one map for each row, from column name to field; or a failure when a row has another
+ *     number of fields than the first one, or two columns have the same name
+ */
+export Result<List<Map<string, string>>> parseRecords(string text)
+{
+    Result<List<List<string>>> parsed = parse(text);
+    if (!parsed.isOk())
+    {
+        return failure<List<Map<string, string>>>(parsed.error());
+    }
+    List<List<string>> rows = parsed.value();
+    List<Map<string, string>> records = new List<Map<string, string>>();
+    for (integer r = 1; r < rows.size(); r++)
+    {
+        List<string> names = rows.get(0);
+        List<string> fields = rows.get(r);
+        if (fields.size() != names.size())
+        {
+            return failure<List<Map<string, string>>>("row " + r + " has " + fields.size()
+                + " fields, but there are " + names.size() + " columns");
+        }
+        Map<string, string> record = new Map<string, string>();
+        for (integer i = 0; i < names.size(); i++)
+        {
+            if (record.containsKey(names.get(i)))
+            {
+                return failure<List<Map<string, string>>>("two columns are called `" + names.get(i)
+                    + "`");
+            }
+            record.put(names.get(i), fields.get(i));
+        }
+        records.add(record);
+    }
+    return ok(records);
+}
+
+/**
+ * Writes rows as CSV, with quotes only where they are needed.
+ *
+ * {@link parse} reads the same rows back.
+ *
+ * @param rows the rows
+ * @return the text, with `\r\n` after every row as RFC 4180 asks
+ */
+export string write(List<List<string>> rows)
+{
+    StringBuilder result = new StringBuilder();
+    for (List<string> row : rows)
+    {
+        for (integer i = 0; i < row.size(); i++)
+        {
+            if (i > 0)
+            {
+                result.append(",");
+            }
+            // A row with one empty field would look like an empty line
+            result.append(row.size() == 1 && row.get(0).isEmpty() ? "\"\"" : escape(row.get(i)));
+        }
+        result.append("\r\n");
+    }
+    return result.toString();
+}
+
+string escape(string field)
+{
+    if (!field.contains(",") && !field.contains("\"") && !field.contains("\n")
+        && !field.contains("\r"))
+    {
+        return field;
+    }
+    StringBuilder result = new StringBuilder();
+    result.append("\"");
+    for (character c : field.chars())
+    {
+        if (c == '"')
+        {
+            result.append("\"");
+        }
+        result.append(c);
+    }
+    result.append("\"");
+    return result.toString();
+}

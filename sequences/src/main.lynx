@@ -1,0 +1,398 @@
+// sequences: what lists need beyond lynx:collections. Every function leaves its list unchanged.
+import { List, Map, Set } from "lynx:collections";
+
+/** Two values that belong together, such as a key and what was found for it. */
+export struct Pair<A, B>
+{
+    /** The first value. */
+    A first;
+    /** The second value. */
+    B second;
+}
+
+/** Combines a result so far with the next item. */
+export interface Folder<T, R>
+{
+    /**
+     * Returns the next result.
+     *
+     * @param total the result so far
+     * @param item the next item
+     * @return the new result
+     */
+    R apply(R total, T item);
+}
+
+/**
+ * Makes a list from an array.
+ *
+ * @param <T> the items' type
+ * @param items the items
+ * @return a new list with them, in order
+ * @example
+ * List<string> names = listOf(["Ada", "Grace"]);
+ */
+export List<T> listOf<T>(T[] items)
+{
+    List<T> list = new List<T>();
+    for (T item : items)
+    {
+        list.add(item);
+    }
+    return list;
+}
+
+/**
+ * Counts from one number up to another.
+ *
+ * @param start the first number
+ * @param end where to stop; it is not in the list
+ * @return the numbers, or an empty list when `end` is not above `start`
+ */
+export List<integer> range(integer start, integer end)
+{
+    List<integer> numbers = new List<integer>();
+    for (integer i = start; i < end; i++)
+    {
+        numbers.add(i);
+    }
+    return numbers;
+}
+
+/**
+ * Combines all items into one value.
+ *
+ * @param <T> the items' type
+ * @param <R> the result's type
+ * @param list the items
+ * @param start the result for an empty list
+ * @param step combines the result so far with the next item
+ * @return the last result
+ * @example
+ * integer total = fold<integer, integer>(prices, 0, (sum, price) -> sum + price);
+ */
+export R fold<T, R>(List<T> list, R start, Folder<T, R> step)
+{
+    R total = start;
+    for (T item : list)
+    {
+        total = step.apply(total, item);
+    }
+    return total;
+}
+
+/**
+ * Returns whether at least one item passes a test.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param test the test
+ * @return `false` for an empty list
+ */
+export boolean any<T>(List<T> list, Predicate<T> test)
+{
+    for (T item : list)
+    {
+        if (test.test(item))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Returns whether every item passes a test.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param test the test
+ * @return `true` for an empty list
+ */
+export boolean all<T>(List<T> list, Predicate<T> test)
+{
+    for (T item : list)
+    {
+        if (!test.test(item))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Finds the first item that passes a test.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param test the test
+ * @return the item, or null when none passes
+ */
+export T? find<T>(List<T> list, Predicate<T> test)
+{
+    for (T item : list)
+    {
+        if (test.test(item))
+        {
+            return item;
+        }
+    }
+    return null;
+}
+
+/**
+ * Counts the items that pass a test.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param test the test
+ * @return how many pass
+ */
+export integer count<T>(List<T> list, Predicate<T> test)
+{
+    integer total = 0;
+    for (T item : list)
+    {
+        if (test.test(item))
+        {
+            total++;
+        }
+    }
+    return total;
+}
+
+/**
+ * Sorts by something each item has. Items with equal keys keep their order.
+ *
+ * @param <T> the items' type
+ * @param <K> the key's type
+ * @param list the items
+ * @param key returns what to sort an item by
+ * @return a new list, lowest key first
+ * @example
+ * List<Player> ranking = sortBy<Player, integer>(players, p -> p.score);
+ */
+export List<T> sortBy<T, K extends Comparable<K>>(List<T> list, Function<T, K> key)
+{
+    List<T> items = new List<T>();
+    List<K> keys = new List<K>();
+    for (T item : list)
+    {
+        items.add(item);
+        keys.add(key.apply(item));
+    }
+    List<integer> order = mergeOrder<K>(keys, 0, items.size());
+    List<T> sorted = new List<T>();
+    for (integer index : order)
+    {
+        sorted.add(items.get(index));
+    }
+    return sorted;
+}
+
+List<integer> mergeOrder<K extends Comparable<K>>(List<K> keys, integer start, integer end)
+{
+    if (end - start < 2)
+    {
+        return range(start, end);
+    }
+    integer middle = start + (end - start) / 2;
+    List<integer> left = mergeOrder<K>(keys, start, middle);
+    List<integer> right = mergeOrder<K>(keys, middle, end);
+    List<integer> merged = new List<integer>();
+    integer l = 0;
+    integer r = 0;
+    while (l < left.size() || r < right.size())
+    {
+        // The left one goes first when the keys are equal
+        if (r == right.size()
+            || (l < left.size() && keys.get(left.get(l)).compareTo(keys.get(right.get(r))) <= 0))
+        {
+            merged.add(left.get(l));
+            l++;
+        }
+        else
+        {
+            merged.add(right.get(r));
+            r++;
+        }
+    }
+    return merged;
+}
+
+/**
+ * Turns a list around.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @return a new list, last item first
+ */
+export List<T> reversed<T>(List<T> list)
+{
+    List<T> result = new List<T>();
+    for (integer i = list.size() - 1; i >= 0; i--)
+    {
+        result.add(list.get(i));
+    }
+    return result;
+}
+
+/**
+ * Collects items that share a key.
+ *
+ * @param <T> the items' type
+ * @param <K> the key's type
+ * @param list the items
+ * @param key returns the key of an item
+ * @return the items of each key, both in the order of the list
+ */
+export Map<K, List<T>> groupBy<T, K>(List<T> list, Function<T, K> key)
+{
+    Map<K, List<T>> groups = new Map<K, List<T>>();
+    for (T item : list)
+    {
+        K name = key.apply(item);
+        List<T>? group = groups.get(name);
+        if (group == null)
+        {
+            List<T> created = new List<T>();
+            created.add(item);
+            groups.put(name, created);
+        }
+        else
+        {
+            group.add(item);
+        }
+    }
+    return groups;
+}
+
+/**
+ * Leaves out items that came before.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @return the first of each group of equal items, in order
+ */
+export List<T> distinct<T>(List<T> list)
+{
+    Set<T> seen = new Set<T>();
+    List<T> result = new List<T>();
+    for (T item : list)
+    {
+        if (seen.add(item))
+        {
+            result.add(item);
+        }
+    }
+    return result;
+}
+
+/**
+ * Takes items from the start.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param amount how many to take
+ * @return at most that many items
+ */
+export List<T> take<T>(List<T> list, integer amount)
+{
+    List<T> result = new List<T>();
+    for (integer i = 0; i < amount && i < list.size(); i++)
+    {
+        result.add(list.get(i));
+    }
+    return result;
+}
+
+/**
+ * Leaves out items from the start.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param amount how many to leave out; below 0 counts as 0
+ * @return the items after them
+ */
+export List<T> skip<T>(List<T> list, integer amount)
+{
+    List<T> result = new List<T>();
+    for (integer i = amount < 0 ? 0 : amount; i < list.size(); i++)
+    {
+        result.add(list.get(i));
+    }
+    return result;
+}
+
+/**
+ * Cuts a list into pieces.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param size how many items a piece has, at least 1; the last piece can have fewer
+ * @return the pieces, in order
+ * @throws InvalidStateException when `size` is below 1
+ */
+export List<List<T>> chunks<T>(List<T> list, integer size)
+{
+    if (size < 1)
+    {
+        throw new InvalidStateException("a chunk needs at least 1 item, not " + size);
+    }
+    List<List<T>> result = new List<List<T>>();
+    List<T> piece = new List<T>();
+    for (T item : list)
+    {
+        if (piece.size() == size)
+        {
+            result.add(piece);
+            piece = new List<T>();
+        }
+        piece.add(item);
+    }
+    if (!piece.isEmpty())
+    {
+        result.add(piece);
+    }
+    return result;
+}
+
+/**
+ * Pairs the items of two lists by position.
+ *
+ * @param <A> the first items' type
+ * @param <B> the second items' type
+ * @param first one list
+ * @param second the other list
+ * @return as many pairs as the shorter list has items
+ */
+export List<Pair<A, B>> zip<A, B>(List<A> first, List<B> second)
+{
+    List<Pair<A, B>> pairs = new List<Pair<A, B>>();
+    for (integer i = 0; i < first.size() && i < second.size(); i++)
+    {
+        pairs.add(Pair<A, B> { first: first.get(i), second: second.get(i) });
+    }
+    return pairs;
+}
+
+/**
+ * Joins the text of all items.
+ *
+ * @param <T> the items' type
+ * @param list the items
+ * @param separator the text between two items
+ * @return the text
+ */
+export string joinText<T>(List<T> list, string separator)
+{
+    string result = "";
+    boolean started = false;
+    for (T item : list)
+    {
+        result = started ? result + separator + item : "" + item;
+        started = true;
+    }
+    return result;
+}

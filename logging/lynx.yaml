@@ -1,0 +1,14 @@
+Project:
+  Name: logging
+  Version: 0.1.0
+  Description: Log messages with levels, fields and your own outputs
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/logging
+  Keywords: [logging, terminal]
+
+Dependencies:
+  - Name: ansi
+    Version: 0.1.0
+
+Output:
+  Type: Library

@@ -1,0 +1,64 @@
+# Tests the packages. On main, it then publishes the versions that the registry does not have.
+name: Packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Lynx has no release yet, so its tools are built from source. Without LLVM, lynxc uses the C compiler.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: thelynxden/lynx
+          path: .tools/lynx
+          submodules: true
+          persist-credentials: false
+      - id: lynx
+        run: echo "commit=$(git -C .tools/lynx rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            .tools/lynx/target
+          key: lynx-${{ runner.os }}-${{ steps.lynx.outputs.commit }}
+          restore-keys: lynx-${{ runner.os }}-
+      - name: Build lynxc
+        working-directory: .tools/lynx
+        run: cargo build -p lynxc --no-default-features
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Build den
+        working-directory: .tools/lynx/den
+        run: go build -o ../target/debug/den ./cmd/den
+      - name: Check
+        run: node scripts/packages.mjs check
+        env:
+          DEN: ${{ github.workspace }}/.tools/lynx/target/debug/den
+          LYNXC: ${{ github.workspace }}/.tools/lynx/target/debug/lynxc
+      # A step of its own, so that no package's code ever runs next to the token
+      - name: Publish as Team Lynx
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          if [ -z "$LYNX_REGISTRY_TOKEN" ]; then
+            echo "::warning::Nothing was published: the secret LYNX_REGISTRY_TOKEN is not set (see README.md)"
+            exit 0
+          fi
+          node scripts/packages.mjs publish
+        env:
+          DEN: ${{ github.workspace }}/.tools/lynx/target/debug/den
+          LYNXC: ${{ github.workspace }}/.tools/lynx/target/debug/lynxc
+          LYNX_REGISTRY_TOKEN: ${{ secrets.LYNX_REGISTRY_TOKEN }}

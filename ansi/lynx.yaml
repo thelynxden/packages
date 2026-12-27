@@ -1,0 +1,10 @@
+Project:
+  Name: ansi
+  Version: 0.1.0
+  Description: Terminal colors and styles that respect NO_COLOR
+  License: MIT OR Apache-2.0
+  Repository: https://github.com/thelynxden/packages/tree/main/ansi
+  Keywords: [terminal]
+
+Output:
+  Type: Library
