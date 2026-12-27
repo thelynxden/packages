@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Lynx has no release yet, so its tools are built from source. Without LLVM, lynxc uses the C compiler.
+      # Built from source, so the packages are tested with the newest Lynx. Without LLVM, lynxc uses the C compiler.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: thelynxden/lynx
