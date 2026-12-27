@@ -6,7 +6,7 @@
 //
 // It needs `den` and `lynxc`: set DEN and LYNXC to their paths, or have them on PATH.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 
@@ -81,8 +81,6 @@ try {
     if (mode === "publish") continue;
     const copy = join(work, "test", p.name);
     cpSync(join(root, p.name), copy, { recursive: true });
-    // `den test` runs the tests of the entry module and what it imports
-    appendFileSync(join(copy, "lynx.yaml"), `\nSource:\n  Entry: src/${p.name}_test.lynx\n`);
     const tested = run(den, ["test"], copy, env);
     if (!tested.ok || !/, 0 failed/.test(tested.text)) problem(p.name, tested.text);
     else if (example(p, packages, env)) console.log(`${p.name} ${p.version}: ${tested.text.split("\n").at(-1)}, and its README is right`);
